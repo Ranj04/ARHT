@@ -1,0 +1,1 @@
+"""ARHT hackathon prototype package."""
