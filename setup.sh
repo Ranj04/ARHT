@@ -6,9 +6,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$ROOT"
 
 if ! command -v uv >/dev/null 2>&1; then
-  echo "Installing uv (Python toolchain manager)..."
-  curl -LsSf https://astral.sh/uv/install.sh | sh
-  export PATH="${HOME}/.local/bin:${PATH}"
+  echo "uv is required but was not found."
+  echo "Install it by following: https://docs.astral.sh/uv/getting-started/installation/"
+  exit 1
 fi
 
 echo "Installing Python 3.12 and creating .venv..."
