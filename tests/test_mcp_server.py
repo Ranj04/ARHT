@@ -75,7 +75,8 @@ def test_refund_unknown_room_rejected(no_chaos):
 
 
 @pytest.mark.parametrize(
-    "amount", [0, -0.01, -500, float("nan"), float("inf"), float("-inf"), "nan"]
+    "amount",
+    [0, 0.001, -0.01, -500, float("nan"), float("inf"), float("-inf"), "nan"],
 )
 def test_refund_invalid_amount_rejected(no_chaos, amount):
     with pytest.raises(ToolError, match="positive number"):

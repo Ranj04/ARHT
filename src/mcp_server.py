@@ -212,9 +212,9 @@ def process_refund(room_number: str, amount: float) -> str:
     if room_number not in _RESERVATIONS:
         logger.warning("process_refund | REJECTED | unknown room_number=%r", room_number)
         raise ToolError("Refund rejected: no reservation found for that room number.")
-    if not math.isfinite(amount) or amount <= 0:
+    if not math.isfinite(amount) or amount < 0.01:
         logger.warning("process_refund | REJECTED | invalid amount=%r", amount)
-        raise ToolError("Refund rejected: the amount must be a positive number of USD.")
+        raise ToolError("Refund rejected: the amount must be a positive number of USD (at least $0.01).")
     if amount > MAX_REFUND_USD:
         logger.warning("process_refund | REJECTED | amount=%.2f over cap", amount)
         raise ToolError(
