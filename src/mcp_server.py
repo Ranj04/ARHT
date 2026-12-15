@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import hmac
-import ipaddress
 import logging
 import math
 import os
@@ -103,15 +102,15 @@ class BearerAuthMiddleware:
 MIN_TOKEN_LENGTH = 16
 
 
+#: Hosts allowed to run without a token. Exactly the ones for which the mcp SDK
+#: turns on DNS-rebinding protection (Host/Origin checks) by itself, so a web
+#: page can't rebind a hostname to this unauthenticated local server.
+TOKENLESS_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
 def is_loopback_host(host: str) -> bool:
-    """True if ``host`` only accepts connections from this machine."""
-    host = host.strip().strip("[]")
-    if host.lower() == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
+    """True if ``host`` may serve /mcp without a token (see ``TOKENLESS_HOSTS``)."""
+    return host.strip().lower() in TOKENLESS_HOSTS
 
 
 def build_app(host: str, token: str | None):

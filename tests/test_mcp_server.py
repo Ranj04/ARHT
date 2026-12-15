@@ -118,12 +118,14 @@ async def test_tools_registered():
 # --- startup and auth ------------------------------------------------------
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "localhost", "::1", "[::1]"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1"])
 def test_loopback_hosts(host):
     assert server.is_loopback_host(host)
 
 
-@pytest.mark.parametrize("host", ["0.0.0.0", "::", "192.168.1.10", "example.com"])
+@pytest.mark.parametrize(
+    "host", ["0.0.0.0", "::", "192.168.1.10", "example.com", "127.0.0.2"]
+)
 def test_non_loopback_hosts(host):
     assert not server.is_loopback_host(host)
 
@@ -144,6 +146,15 @@ def test_loopback_without_token_is_allowed():
     assert not isinstance(
         server.build_app("127.0.0.1", None), server.BearerAuthMiddleware
     )
+
+
+def test_tokenless_loopback_rejects_rebound_host_header():
+    # DNS-rebinding protection: a foreign Host header is refused even though
+    # this local server has no token.
+    app = server.build_app("127.0.0.1", None)
+    with TestClient(app, base_url="http://evil.example") as client:
+        response = client.post("/mcp", json=INITIALIZE, headers=MCP_HEADERS)
+    assert response.status_code == 421
 
 
 def test_middleware_rejects_empty_token():
