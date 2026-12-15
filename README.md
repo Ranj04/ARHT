@@ -87,7 +87,7 @@ Two **independent** resilience layers:
   Model and passes the MCP server via `extra_body={"mcp_servers":[…]}`; the gateway executes
   tools server-side and returns the final answer.
 - **UI** (`app.py`) — Streamlit dashboard; the right panel color-codes every event
-  (🟢 success · ✦ chaos caught · 🔴 gateway down).
+  (🟢 gateway replied · ✦ PMS disruption inferred from the reply · 🔴 gateway down).
 
 ## Request lifecycle
 
@@ -116,7 +116,7 @@ ARHT/
 ├── doc/                   # arch.md, claude.md, and .env (gitignored)
 ├── requirements.txt       # runtime deps (bounded versions)
 ├── requirements-dev.txt   # + pytest
-├── setup.sh               # uv-based one-command setup
+├── setup.sh               # uv-based one-command setup (needs uv installed)
 ├── Makefile               # install / mcp / tunnel / ui / check / test / ping / token
 ├── .env.example
 └── README.md
@@ -179,12 +179,15 @@ Open **http://localhost:8501** and try:
 
 | Type into the chat | Guest sees | Telemetry panel |
 |---|---|---|
-| `Show me the reservation for room 101` | "Ada Lovelace, checked in, $660 balance" | 🟢 tool call succeeded |
-| `Process a $25 refund for room 102` | "Refund processed" | 🟢 tool call succeeded |
-| `Process a $40 refund for room 101` *(resend a few times)* | "the PMS is temporarily offline — your refund has been safely queued" | ✦ Chaos Monkey 500 caught |
+| `Show me the reservation for room 101` | "Ada Lovelace, checked in, $660 balance" | 🟢 gateway replied |
+| `Process a $25 refund for room 102` | "Refund processed" | 🟢 gateway replied |
+| `Process a $40 refund for room 101` *(resend a few times)* | "the PMS is temporarily offline — your refund has been safely queued" | ✦ PMS disruption inferred from reply text |
 
 Reservation lookups never trip the chaos (it lives only in `process_refund`), so they're
-always clean; resend the refund until the ✦ chaos line appears (~30% per call).
+always clean; resend the refund until the ✦ chaos line appears (~30% per call). The
+telemetry panel classifies the model's reply text (it doesn't see the gateway's tool
+calls), so the ✦ line is inferred from words like "offline" or "queued". Refunds over
+$500, for unknown rooms, or for zero/negative amounts are rejected by the MCP server.
 
 ## Verifying it works
 
@@ -199,8 +202,8 @@ make ping                                   # GET /mcp -> 401 (server up, auth e
 
 | Symptom | Likely cause |
 |---|---|
-| UI sidebar shows 🔴 Disconnected | `TRUEFOUNDRY_GATEWAY_URL` missing in `doc/.env` |
-| Chat returns *"Gateway connection failed…"* | Bad PAT/URL, or the Virtual Model id is wrong |
+| UI sidebar shows 🔴 Disconnected / "Gateway Not Configured" | `TRUEFOUNDRY_GATEWAY_URL` missing in `doc/.env` (the pill only checks it is set, not that the gateway is up) |
+| Chat returns *"Gateway connection failed…"* | `TRUEFOUNDRY_GATEWAY_URL` or `TRUEFOUNDRY_API_KEY` unset, bad PAT/URL, or the Virtual Model id is wrong |
 | `422 model does not exist` | Virtual Model not created, or wrong namespaced id |
 | `422 This model doesn't support tool use` | Primary model isn't tool-capable (use Mistral Large) |
 | `make mcp` exits with *"Refusing to start…"* | `MCP_AUTH_TOKEN` unset while bound to `0.0.0.0`: run `make token`, or set `MCP_HOST=127.0.0.1` for local-only use |
