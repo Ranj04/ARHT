@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import hmac
+import ipaddress
 import logging
 import math
 import os
@@ -49,10 +50,12 @@ logger = logging.getLogger("arht.mcp_server")
 MCP_HOST = os.getenv("MCP_HOST", "0.0.0.0")
 MCP_PORT = int(os.getenv("MCP_PORT", "8000"))
 
-# Optional bearer token guarding the HTTP endpoint. When set, every request must
-# send "Authorization: Bearer <token>" (configure this header on the TrueFoundry
-# MCP Gateway connection). When unset, the server runs unauthenticated.
-MCP_AUTH_TOKEN = os.getenv("MCP_AUTH_TOKEN")
+# Bearer token guarding the HTTP endpoint. When set, every request must send
+# "Authorization: Bearer <token>" (configure this header on the TrueFoundry MCP
+# Gateway connection). It is required whenever MCP_HOST is not a loopback
+# address (the server refuses to start without it); unset is only allowed for
+# local-only use on 127.0.0.1 / localhost / ::1.
+MCP_AUTH_TOKEN = (os.getenv("MCP_AUTH_TOKEN") or "").strip() or None
 
 # Initialize the MCP server. The name shows up in the TrueFoundry MCP Gateway
 # tool registry.
@@ -67,17 +70,26 @@ class BearerAuthMiddleware:
     """
 
     def __init__(self, app, token: str) -> None:
+        if not token:
+            raise ValueError("BearerAuthMiddleware needs a non-empty token")
         self.app = app
-        self._expected = f"Bearer {token}"
+        self._expected = f"Bearer {token}".encode()
+
+    def _authorized(self, scope) -> bool:
+        values = [
+            value
+            for name, value in scope.get("headers") or []
+            if name.lower() == b"authorization"
+        ]
+        # Exactly one Authorization header, compared in constant time.
+        return len(values) == 1 and hmac.compare_digest(values[0], self._expected)
 
     async def __call__(self, scope, receive, send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        headers = dict(scope.get("headers") or [])
-        provided = headers.get(b"authorization", b"").decode()
-        if provided != self._expected:
+        if not self._authorized(scope):
             logger.warning("AUTH | rejected request | path=%s", scope.get("path"))
             response = JSONResponse(
                 {"error": "unauthorized"}, status_code=401
@@ -86,6 +98,44 @@ class BearerAuthMiddleware:
             return
 
         await self.app(scope, receive, send)
+
+
+def is_loopback_host(host: str) -> bool:
+    """True if ``host`` only accepts connections from this machine."""
+    host = host.strip().strip("[]")
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def build_app(host: str, token: str | None):
+    """Build the streamable-HTTP ASGI app, guarded by bearer auth when a token is set.
+
+    Fails closed: binding to a non-loopback host (e.g. the default 0.0.0.0)
+    without a token raises ``SystemExit`` instead of serving /mcp unauthenticated.
+    """
+    if not token and not is_loopback_host(host):
+        raise SystemExit(
+            f"Refusing to start: MCP_HOST={host} is reachable from other machines "
+            "but MCP_AUTH_TOKEN is not set. Run `make token` (or set "
+            "MCP_AUTH_TOKEN), or set MCP_HOST=127.0.0.1 for local-only use."
+        )
+
+    app = mcp.streamable_http_app(host=host)
+    if token:
+        logger.info("AUTH | bearer-token authentication ENABLED on /mcp")
+        return BearerAuthMiddleware(app, token)
+
+    logger.warning(
+        "AUTH | MCP_AUTH_TOKEN is not set -- /mcp is UNAUTHENTICATED and bound "
+        "to loopback (%s) only. Set MCP_AUTH_TOKEN before exposing it.",
+        host,
+    )
+    return app
+
 
 #: Probability that ``process_refund`` trips the Chaos Monkey (simulated 500).
 CHAOS_FAILURE_RATE = 0.30
@@ -186,16 +236,8 @@ def process_refund(room_number: str, amount: float) -> str:
 if __name__ == "__main__":
     import uvicorn
 
-    # Build the streamable-HTTP ASGI app and (optionally) guard it with auth.
-    app = mcp.streamable_http_app(host=MCP_HOST)
-    if MCP_AUTH_TOKEN:
-        app = BearerAuthMiddleware(app, MCP_AUTH_TOKEN)
-        logger.info("AUTH | bearer-token authentication ENABLED on /mcp")
-    else:
-        logger.warning(
-            "AUTH | MCP_AUTH_TOKEN is not set -- the /mcp endpoint is "
-            "UNAUTHENTICATED. Set MCP_AUTH_TOKEN before exposing it publicly."
-        )
+    # Build the ASGI app; refuses to start on a public bind without a token.
+    app = build_app(MCP_HOST, MCP_AUTH_TOKEN)
 
     logger.info(
         "Starting ARHT MCP streamable-HTTP server on %s:%d (endpoint /mcp) "
