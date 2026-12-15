@@ -258,9 +258,9 @@ def init_state() -> None:
 def render_masthead() -> None:
     connected = bool(os.getenv("TRUEFOUNDRY_GATEWAY_URL"))
     pill = (
-        '<span class="statuspill"><span class="led"></span>Gateway Online</span>'
+        '<span class="statuspill"><span class="led"></span>Gateway Configured</span>'
         if connected
-        else '<span class="statuspill off"><span class="led"></span>Gateway Offline</span>'
+        else '<span class="statuspill off"><span class="led"></span>Gateway Not Configured</span>'
     )
     st.markdown(
         f"""
@@ -377,9 +377,9 @@ def main() -> None:
     if reply.startswith("Gateway connection failed"):
         add_log("gateway unreachable — rerouting to human agent", "danger")
     elif degraded:
-        add_log("CHAOS MONKEY / PMS 500 caught — guest got a graceful queued reply", "chaos")
+        add_log("PMS disruption inferred from reply text — guest got a graceful queued reply", "chaos")
     else:
-        add_log("tool call succeeded — gateway returned a response", "ok")
+        add_log("gateway replied — no tool execution confirmed", "ok")
 
     st.session_state.messages.append({"role": "assistant", "content": reply})
     st.rerun()
