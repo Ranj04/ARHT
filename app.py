@@ -372,7 +372,7 @@ def main() -> None:
     # The model degrades gracefully on a tool 500, so the raw error rarely
     # appears -- detect the graceful "queued / PMS offline" language instead.
     low = reply.lower()
-    degraded = ("500" in reply or "pms database offline" in low
+    degraded = ("500 internal server error" in low or "pms database offline" in low
                 or any(k in low for k in ("queued", "offline", "temporar", "technical difficult")))
     if reply.startswith("Gateway connection failed"):
         add_log("gateway unreachable — rerouting to human agent", "danger")
