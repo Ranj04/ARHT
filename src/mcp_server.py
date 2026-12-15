@@ -1,6 +1,6 @@
 """ARHT MCP Server -- real Model Context Protocol HTTP server for the Hotel PMS.
 
-Built on the official ``mcp`` Python SDK (FastMCP). It serves over the
+Built on the official ``mcp`` Python SDK (``MCPServer``, mcp 2.x). It serves over the
 streamable-HTTP transport (port 8000) so the TrueFoundry MCP Gateway -- a cloud
 service that cannot reach a local stdio subprocess -- can connect to it as a
 remote HTTP endpoint and expose its tools to the AI Gateway / Bedrock models.
@@ -10,7 +10,7 @@ Tools:
   * ``process_refund(room_number, amount)`` -- issues a refund (success string).
 
 Resilience demo: ``process_refund`` contains a Chaos Monkey that raises a
-``RuntimeError("500 Internal Server Error: PMS Database Offline")`` ~30% of the
+``ToolError("500 Internal Server Error: PMS Database Offline")`` ~30% of the
 time to simulate a flaky downstream PMS. MCP surfaces this as a tool error to
 the gateway, which the agent layer degrades over gracefully.
 
@@ -26,7 +26,8 @@ import os
 import random
 
 from dotenv import load_dotenv
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import JSONResponse
 
 # Load env (root .env, then doc/.env) before reading any config below. This
@@ -53,7 +54,7 @@ MCP_AUTH_TOKEN = os.getenv("MCP_AUTH_TOKEN")
 
 # Initialize the MCP server. The name shows up in the TrueFoundry MCP Gateway
 # tool registry.
-mcp = FastMCP("ARHT_Hospitality_PMS", host=MCP_HOST, port=MCP_PORT)
+mcp = MCPServer("ARHT_Hospitality_PMS")
 
 
 class BearerAuthMiddleware:
@@ -134,7 +135,7 @@ def process_refund(room_number: str, amount: float) -> str:
         A success string confirming the refund.
 
     Raises:
-        RuntimeError: ~30% of the time (the Chaos Monkey), simulating a 500 from
+        ToolError: ~30% of the time (the Chaos Monkey), simulating a 500 from
             the PMS database. MCP surfaces this as a tool error to the gateway.
     """
     room_number = str(room_number).strip()
@@ -147,7 +148,9 @@ def process_refund(room_number: str, amount: float) -> str:
             "CHAOS MONKEY | process_refund | room_number=%s | raising simulated 500",
             room_number,
         )
-        raise RuntimeError("500 Internal Server Error: PMS Database Offline")
+        # ToolError (not a bare exception) so mcp 2.x passes this message on to
+        # the model; any other exception is reported only as a generic failure.
+        raise ToolError("500 Internal Server Error: PMS Database Offline")
 
     logger.info(
         "process_refund | room_number=%s | amount=%.2f | SUCCESS", room_number, amount
@@ -162,7 +165,7 @@ if __name__ == "__main__":
     import uvicorn
 
     # Build the streamable-HTTP ASGI app and (optionally) guard it with auth.
-    app = mcp.streamable_http_app()
+    app = mcp.streamable_http_app(host=MCP_HOST)
     if MCP_AUTH_TOKEN:
         app = BearerAuthMiddleware(app, MCP_AUTH_TOKEN)
         logger.info("AUTH | bearer-token authentication ENABLED on /mcp")
