@@ -12,3 +12,10 @@ bin/
 # Stray / unrelated working files (kept locally, excluded from the project)
 Untitled
 plumb-landing.html
+
+# More secrets / local files
+.env.*
+!.env.example
+.streamlit/secrets.toml
+.DS_Store
+*.log
