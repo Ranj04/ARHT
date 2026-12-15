@@ -1,6 +1,6 @@
 # Requires Python >=3.10 (mcp SDK). Use ./setup.sh or: uv venv --python 3.12 && uv pip install -r requirements.txt
 streamlit>=1.68.0,<2
-openai>=1.14.0,<4
+openai>=3.68.0,<4
 mcp>=2.3.0,<3
 python-dotenv>=1.2.4,<2
 # Imported directly by src/mcp_server.py (also pulled in by mcp).
