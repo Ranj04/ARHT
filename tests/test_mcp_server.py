@@ -134,6 +134,12 @@ def test_public_bind_without_token_refuses_to_start(token):
         server.build_app("0.0.0.0", token)
 
 
+@pytest.mark.parametrize("token", ["change-me-to-a-long-random-secret", "short"])
+def test_placeholder_or_short_token_refuses_to_start(token):
+    with pytest.raises(SystemExit, match="make token"):
+        server.build_app("0.0.0.0", token)
+
+
 def test_loopback_without_token_is_allowed():
     assert not isinstance(
         server.build_app("127.0.0.1", None), server.BearerAuthMiddleware
@@ -147,7 +153,7 @@ def test_middleware_rejects_empty_token():
 
 @pytest.fixture
 def authed_client():
-    app = server.build_app("0.0.0.0", "s3cret-token")
+    app = server.build_app("0.0.0.0", "s3cret-test-token-0123456789")
     with TestClient(app, base_url="http://testserver") as client:
         yield client
 
@@ -157,8 +163,8 @@ def authed_client():
     [
         [],
         [("Authorization", "Bearer wrong")],
-        [("Authorization", "s3cret-token")],
-        [("Authorization", "Bearer s3cret-token"), ("Authorization", "Bearer x")],
+        [("Authorization", "s3cret-test-token-0123456789")],
+        [("Authorization", "Bearer s3cret-test-token-0123456789"), ("Authorization", "Bearer x")],
     ],
 )
 def test_http_rejects_bad_auth(authed_client, auth_headers):
@@ -169,7 +175,7 @@ def test_http_rejects_bad_auth(authed_client, auth_headers):
 
 
 def test_http_initialize_with_token(authed_client):
-    headers = {**MCP_HEADERS, "Authorization": "Bearer s3cret-token"}
+    headers = {**MCP_HEADERS, "Authorization": "Bearer s3cret-test-token-0123456789"}
     response = authed_client.post("/mcp", json=INITIALIZE, headers=headers)
     assert response.status_code == 200
     assert "ARHT_Hospitality_PMS" in response.text

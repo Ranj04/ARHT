@@ -99,6 +99,9 @@ class BearerAuthMiddleware:
 
         await self.app(scope, receive, send)
 
+#: Shortest MCP_AUTH_TOKEN accepted (``make token`` generates 48 hex chars).
+MIN_TOKEN_LENGTH = 16
+
 
 def is_loopback_host(host: str) -> bool:
     """True if ``host`` only accepts connections from this machine."""
@@ -117,6 +120,12 @@ def build_app(host: str, token: str | None):
     Fails closed: binding to a non-loopback host (e.g. the default 0.0.0.0)
     without a token raises ``SystemExit`` instead of serving /mcp unauthenticated.
     """
+    if token and (token.lower().startswith("change-me") or len(token) < MIN_TOKEN_LENGTH):
+        raise SystemExit(
+            "Refusing to start: MCP_AUTH_TOKEN is the .env.example placeholder or "
+            f"shorter than {MIN_TOKEN_LENGTH} characters. Run `make token` to "
+            "generate a random one."
+        )
     if not token and not is_loopback_host(host):
         raise SystemExit(
             f"Refusing to start: MCP_HOST={host} is reachable from other machines "
