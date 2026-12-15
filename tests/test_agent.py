@@ -85,3 +85,65 @@ def test_mcp_integration_fqn_adds_mcp_servers(monkeypatch):
             ]
         },
     )
+
+
+def test_real_sdk_request_and_response_shape(monkeypatch):
+    """Drive the real openai SDK through a mock transport: no network calls.
+
+    Guards against SDK upgrades changing how ``extra_body`` is sent or how the
+    chat completion response is parsed.
+    """
+    import json
+
+    from openai import DefaultHttpxClient, OpenAI
+
+    try:
+        import httpx2 as httpx  # transport library used by openai 3.x
+    except ImportError:  # pragma: no cover - older SDKs use httpx
+        import httpx
+
+    captured = {}
+
+    def handler(request):
+        captured["url"] = str(request.url)
+        captured["auth"] = request.headers.get("authorization")
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-test",
+                "object": "chat.completion",
+                "created": 0,
+                "model": agent.TRIAGE_MODEL,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": "  Room 101 found.\n"},
+                    }
+                ],
+            },
+        )
+
+    _configured_gateway(monkeypatch)
+    monkeypatch.setattr(agent, "MCP_INTEGRATION_FQN", "acme/hospitality-pms")
+    sdk_client = OpenAI(
+        api_key="test-api-key",
+        base_url="https://gateway.example.test/v1",
+        http_client=DefaultHttpxClient(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+    monkeypatch.setattr(agent, "client", sdk_client)
+
+    reply = agent.chat_with_agent([{"role": "user", "content": "Find room 101"}])
+
+    assert reply == "Room 101 found."
+    assert captured["url"] == "https://gateway.example.test/v1/chat/completions"
+    assert captured["auth"] == "Bearer test-api-key"
+    assert captured["body"] == {
+        "model": agent.TRIAGE_MODEL,
+        "messages": [{"role": "user", "content": "Find room 101"}],
+        "mcp_servers": [
+            {"integration_fqn": "acme/hospitality-pms", "enable_all_tools": True}
+        ],
+    }
