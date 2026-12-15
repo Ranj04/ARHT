@@ -5,6 +5,8 @@ VENV := .venv
 PY   := $(VENV)/bin/python
 PIP  := $(VENV)/bin/pip
 PORT ?= 8000
+# Prefer the Python in .python-version (3.12); fall back to python3.
+PYTHON ?= $(shell command -v python3.12 2>/dev/null || echo python3)
 
 .DEFAULT_GOAL := help
 
@@ -14,12 +16,12 @@ help: ## Show this help
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
 $(VENV): ## Create the virtualenv
-	python3 -m venv $(VENV)
+	$(PYTHON) -m venv $(VENV)
 
 .PHONY: install
-install: $(VENV) ## Create venv and install dependencies
+install: $(VENV) ## Create venv and install dependencies (incl. pytest)
 	$(PIP) install -U pip
-	$(PIP) install -r requirements.txt
+	$(PIP) install -r requirements-dev.txt
 
 .PHONY: token
 token: ## Append a random MCP_AUTH_TOKEN to doc/.env (run once)
@@ -28,7 +30,7 @@ token: ## Append a random MCP_AUTH_TOKEN to doc/.env (run once)
 		|| { echo "MCP_AUTH_TOKEN=$$(openssl rand -hex 24)" >> doc/.env; echo "Added MCP_AUTH_TOKEN to doc/.env"; }
 
 .PHONY: mcp
-mcp: ## Run the MCP server (streamable-HTTP on 0.0.0.0:$(PORT)/mcp)
+mcp: ## Run the MCP server (streamable-HTTP on 0.0.0.0:$(PORT)/mcp; needs MCP_AUTH_TOKEN)
 	$(PY) -m src.mcp_server
 
 .PHONY: tunnel
@@ -43,6 +45,10 @@ ui: ## Run the Streamlit chat UI
 check: ## Byte-compile all source files (syntax gate)
 	$(PY) -m py_compile src/mcp_server.py src/agent.py app.py
 	@echo "All source files compile."
+
+.PHONY: test
+test: ## Run the pytest suite (no network needed)
+	$(PY) -m pytest
 
 .PHONY: ping
 ping: ## Verify the MCP endpoint is up and auth is enforced (expects HTTP 401)
