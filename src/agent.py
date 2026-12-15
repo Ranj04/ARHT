@@ -29,9 +29,8 @@ TRIAGE_MODEL = "hospitality-triage-route/hospitality-triage-route"
 MCP_INTEGRATION_FQN = os.getenv("MCP_INTEGRATION_FQN")
 
 # Initialize the OpenAI SDK client against the TrueFoundry AI Gateway. The
-# ``or`` fallback on the api key keeps this module importable even when the env
-# isn't configured yet (the UI then shows a "Disconnected" status); any actual
-# call simply fails and is handled gracefully in ``chat_with_agent``.
+# fallback API key keeps this module importable when configuration is absent;
+# ``chat_with_agent`` checks the live environment before making any request.
 client = OpenAI(
     api_key=os.getenv("TRUEFOUNDRY_API_KEY") or "not-configured",
     base_url=os.getenv("TRUEFOUNDRY_GATEWAY_URL"),
@@ -51,6 +50,12 @@ def chat_with_agent(messages: list) -> str:
         The assistant's reply text, or a graceful error string if the gateway
         call fails (network timeout, auth error, etc.) -- never raises.
     """
+    if not os.getenv("TRUEFOUNDRY_GATEWAY_URL") or not os.getenv(
+        "TRUEFOUNDRY_API_KEY"
+    ):
+        logger.warning("Gateway call skipped: gateway URL or API key is not configured")
+        return "Gateway connection failed. Rerouting to human agent."
+
     logger.info("Calling gateway | model=%s | messages=%d", TRIAGE_MODEL, len(messages))
     # Expose the registered MCP server so the gateway can call its tools
     # (get_reservation / process_refund) and execute them server-side.
