@@ -21,7 +21,9 @@ Endpoint:        http://<host>:8000/mcp
 from __future__ import annotations
 
 import json
+import hmac
 import logging
+import math
 import os
 import random
 
@@ -88,6 +90,9 @@ class BearerAuthMiddleware:
 #: Probability that ``process_refund`` trips the Chaos Monkey (simulated 500).
 CHAOS_FAILURE_RATE = 0.30
 
+#: Largest refund (USD) a single ``process_refund`` call may issue.
+MAX_REFUND_USD = 500.00
+
 # Mock Property Management System records.
 _RESERVATIONS = {
     "101": {"guest_name": "Ada Lovelace", "status": "CHECKED_IN", "balance": 660.00},
@@ -135,12 +140,29 @@ def process_refund(room_number: str, amount: float) -> str:
         A success string confirming the refund.
 
     Raises:
+        ToolError: if the room has no reservation, the amount is not a positive
+            finite number, or it is over ``MAX_REFUND_USD`` ($500).
         ToolError: ~30% of the time (the Chaos Monkey), simulating a 500 from
             the PMS database. MCP surfaces this as a tool error to the gateway.
     """
     room_number = str(room_number).strip()
     amount = float(amount)
     logger.info("TOOL process_refund | room_number=%s | amount=%.2f", room_number, amount)
+
+    # --- Input validation (before the Chaos Monkey, so bad input is always
+    # rejected the same way) ------------------------------------------------
+    if room_number not in _RESERVATIONS:
+        logger.warning("process_refund | REJECTED | unknown room_number=%r", room_number)
+        raise ToolError("Refund rejected: no reservation found for that room number.")
+    if not math.isfinite(amount) or amount <= 0:
+        logger.warning("process_refund | REJECTED | invalid amount=%r", amount)
+        raise ToolError("Refund rejected: the amount must be a positive number of USD.")
+    if amount > MAX_REFUND_USD:
+        logger.warning("process_refund | REJECTED | amount=%.2f over cap", amount)
+        raise ToolError(
+            f"Refund rejected: ${amount:.2f} is over the ${MAX_REFUND_USD:.2f} "
+            "per-refund limit. Escalate to a manager."
+        )
 
     # --- Chaos Monkey: 30% simulated PMS outage ----------------------------
     if random.random() < CHAOS_FAILURE_RATE:
