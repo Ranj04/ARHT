@@ -16,7 +16,7 @@ uv python install 3.12
 uv venv --python 3.12 .venv
 
 echo "Installing dependencies..."
-uv pip install -r requirements.txt
+uv pip install -r requirements-dev.txt
 
 echo ""
 echo "Setup complete. Activate the virtual environment:"
